@@ -1,16 +1,19 @@
-import { View, ScrollView, Text } from "react-native";
+import { View, ScrollView, Text, StyleSheet } from "react-native";
 import {
   Appbar,
   TextInput,
   Surface,
   Checkbox,
   List,
-  Button,
+  IconButton,
   Dialog,
   Portal,
+  Button,
+  Provider as PaperProvider,
+  MD3LightTheme,
 } from "react-native-paper";
-import { useEffect, useState } from "react";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { useEffect, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 type Todo = {
@@ -19,57 +22,62 @@ type Todo = {
   completed: boolean;
 };
 
+const PRIMARY = "#1E88E5";
+
+/* 🔥 FORCE LIGHT THEME */
+const theme = {
+  ...MD3LightTheme,
+  colors: {
+    ...MD3LightTheme.colors,
+    primary: PRIMARY,
+    background: "#FFFFFF",
+    surface: "#FFFFFF",
+    outline: "#E3F2FD",
+    onSurface: "#263238",
+  },
+};
+
 export default function TodoPage() {
   const [todos, setTodos] = useState<Todo[]>([]);
   const [input, setInput] = useState("");
-  const [loading, setLoading] = useState(true);
-
-  // edit states
   const [visible, setVisible] = useState(false);
   const [editingTodo, setEditingTodo] = useState<Todo | null>(null);
   const [editText, setEditText] = useState("");
 
   useEffect(() => {
-    loadTodo();
+    loadTodos();
   }, []);
 
-  async function loadTodo() {
-    const storedTodos = await AsyncStorage.getItem("todos");
-    if (storedTodos) {
-      setTodos(JSON.parse(storedTodos));
-    }
-    setLoading(false);
+  async function loadTodos() {
+    const data = await AsyncStorage.getItem("todos");
+    if (data) setTodos(JSON.parse(data));
   }
 
-  async function addTodo() {
+  async function saveTodos(data: Todo[]) {
+    setTodos(data);
+    await AsyncStorage.setItem("todos", JSON.stringify(data));
+  }
+
+  function addTodo() {
     if (!input.trim()) return;
 
-    const newTodo: Todo = {
-      id: Math.random().toString(),
-      title: input,
-      completed: false,
-    };
-
-    const updatedTodos = [newTodo, ...todos];
-    setTodos(updatedTodos);
+    saveTodos([
+      { id: Date.now().toString(), title: input, completed: false },
+      ...todos,
+    ]);
     setInput("");
-
-    await AsyncStorage.setItem("todos", JSON.stringify(updatedTodos));
   }
 
-  async function deleteTodo(id: string) {
-    const updatedTodos = todos.filter((todo) => todo.id !== id);
-    setTodos(updatedTodos);
-    await AsyncStorage.setItem("todos", JSON.stringify(updatedTodos));
-  }
-
-  async function toggleTodo(id: string) {
-    const updatedTodos = todos.map((todo) =>
-      todo.id === id ? { ...todo, completed: !todo.completed } : todo
+  function toggleTodo(id: string) {
+    saveTodos(
+      todos.map((t) =>
+        t.id === id ? { ...t, completed: !t.completed } : t
+      )
     );
+  }
 
-    setTodos(updatedTodos);
-    await AsyncStorage.setItem("todos", JSON.stringify(updatedTodos));
+  function deleteTodo(id: string) {
+    saveTodos(todos.filter((t) => t.id !== id));
   }
 
   function openEdit(todo: Todo) {
@@ -78,104 +86,144 @@ export default function TodoPage() {
     setVisible(true);
   }
 
-  async function saveEdit() {
+  function saveEdit() {
     if (!editingTodo) return;
-
-    const updatedTodos = todos.map((todo) =>
-      todo.id === editingTodo.id
-        ? { ...todo, title: editText }
-        : todo
+    saveTodos(
+      todos.map((t) =>
+        t.id === editingTodo.id ? { ...t, title: editText } : t
+      )
     );
-
-    setTodos(updatedTodos);
-    await AsyncStorage.setItem("todos", JSON.stringify(updatedTodos));
-
     setVisible(false);
-    setEditingTodo(null);
   }
 
   return (
-    <SafeAreaView style={{ flex: 1 }}>
-      <Appbar.Header>
-        <Appbar.Content title="📝 Todo App" />
-      </Appbar.Header>
+    <PaperProvider theme={theme}>
+      <SafeAreaView style={styles.container}>
+        <Appbar.Header style={{ backgroundColor: PRIMARY }}>
+          <Appbar.Content title="Todo App" />
+        </Appbar.Header>
 
-      <View style={{ padding: 16 }}>
-        {/* Add Todo */}
-        <Surface style={{ padding: 16, borderRadius: 12, elevation: 4 }}>
-          <TextInput
-            label="New Todo"
-            value={input}
-            onChangeText={setInput}
-            mode="outlined"
-            right={<TextInput.Icon icon="plus" onPress={addTodo} />}
-          />
-        </Surface>
-
-        {/* Todo List */}
-        <ScrollView style={{ marginTop: 16 }}>
-          {todos.map((todo) => (
-            <Surface
-              key={todo.id}
-              style={{
-                marginBottom: 12,
-                borderRadius: 12,
-                elevation: 3,
-              }}
-            >
-              <List.Item
-                title={() => (
-                  <Text
-                    style={{
-                      textDecorationLine: todo.completed
-                        ? "line-through"
-                        : "none",
-                      fontSize: 16,
-                    }}
-                  >
-                    {todo.title}
-                  </Text>
-                )}
-                left={() => (
-                  <Checkbox
-                    status={todo.completed ? "checked" : "unchecked"}
-                    onPress={() => toggleTodo(todo.id)}
-                  />
-                )}
-                right={() => (
-                  <View style={{ flexDirection: "row" }}>
-                    <Button onPress={() => openEdit(todo)}>Edit</Button>
-                    <Button
-                      onPress={() => deleteTodo(todo.id)}
-                      textColor="red"
-                    >
-                      Delete
-                    </Button>
-                  </View>
-                )}
-              />
-            </Surface>
-          ))}
-        </ScrollView>
-      </View>
-
-      {/* Edit Popup */}
-      <Portal>
-        <Dialog visible={visible} onDismiss={() => setVisible(false)}>
-          <Dialog.Title>Edit Todo</Dialog.Title>
-          <Dialog.Content>
+        <View style={styles.content}>
+          {/* INPUT */}
+          <Surface style={styles.inputCard}>
             <TextInput
+              label="Tambah todo..."
+              value={input}
+              onChangeText={setInput}
               mode="outlined"
-              value={editText}
-              onChangeText={setEditText}
+              style={styles.whiteInput}
+              outlineColor={PRIMARY}
+              activeOutlineColor={PRIMARY}
+              textColor="#263238"
+              right={
+                <TextInput.Icon
+                  icon="plus-circle"
+                  color={PRIMARY}
+                  onPress={addTodo}
+                />
+              }
             />
-          </Dialog.Content>
-          <Dialog.Actions>
-            <Button onPress={() => setVisible(false)}>Cancel</Button>
-            <Button onPress={saveEdit}>Save</Button>
-          </Dialog.Actions>
-        </Dialog>
-      </Portal>
-    </SafeAreaView>
+          </Surface>
+
+          {/* LIST */}
+          <ScrollView showsVerticalScrollIndicator={false}>
+            {todos.map((todo) => (
+              <Surface key={todo.id} style={styles.todoCard}>
+                <List.Item
+                  style={{ backgroundColor: "#FFFFFF" }}
+                  title={todo.title}
+                  titleStyle={[
+                    styles.todoText,
+                    todo.completed && styles.todoDone,
+                  ]}
+                  left={() => (
+                    <Checkbox
+                      status={todo.completed ? "checked" : "unchecked"}
+                      color={PRIMARY}
+                      onPress={() => toggleTodo(todo.id)}
+                    />
+                  )}
+                  right={() => (
+                    <View style={styles.actions}>
+                      <IconButton
+                        icon="pencil"
+                        iconColor={PRIMARY}
+                        onPress={() => openEdit(todo)}
+                      />
+                      <IconButton
+                        icon="delete"
+                        iconColor="#E53935"
+                        onPress={() => deleteTodo(todo.id)}
+                      />
+                    </View>
+                  )}
+                />
+              </Surface>
+            ))}
+          </ScrollView>
+        </View>
+
+        {/* EDIT DIALOG */}
+        <Portal>
+          <Dialog
+            visible={visible}
+            onDismiss={() => setVisible(false)}
+            style={{ backgroundColor: "#FFFFFF" }}
+          >
+            <Dialog.Title>Edit Todo</Dialog.Title>
+            <Dialog.Content>
+              <TextInput
+                mode="outlined"
+                value={editText}
+                onChangeText={setEditText}
+                style={styles.whiteInput}
+                activeOutlineColor={PRIMARY}
+              />
+            </Dialog.Content>
+            <Dialog.Actions>
+              <Button onPress={() => setVisible(false)}>Batal</Button>
+              <Button textColor={PRIMARY} onPress={saveEdit}>
+                Simpan
+              </Button>
+            </Dialog.Actions>
+          </Dialog>
+        </Portal>
+      </SafeAreaView>
+    </PaperProvider>
   );
 }
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: "#FFFFFF" },
+  content: { padding: 16 },
+  inputCard: {
+    padding: 16,
+    borderRadius: 14,
+    elevation: 2,
+    marginBottom: 16,
+    backgroundColor: "#FFFFFF",
+  },
+  whiteInput: {
+    backgroundColor: "#FFFFFF",
+  },
+  todoCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 14,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: "#E3F2FD",
+    elevation: 1,
+  },
+  todoText: {
+    fontSize: 16,
+    color: "#263238",
+  },
+  todoDone: {
+    textDecorationLine: "line-through",
+    color: "#90A4AE",
+  },
+  actions: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+});
